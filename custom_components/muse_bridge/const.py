@@ -8,6 +8,8 @@ CONF_BRIDGE_TOKEN = "bridge_token"
 CONF_WATCHED_ENTITIES = "watched_entities"
 CONF_PEOPLE = "people"
 CONF_FORWARD_ALERTS = "forward_alerts"
+CONF_MUSE_EMAIL = "muse_email"
+CONF_EMAIL_NOTIFY_ENTITY = "email_notify_entity"
 
 DEFAULT_HOUSE_NAME = "Home"
 

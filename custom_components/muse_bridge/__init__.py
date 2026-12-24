@@ -6,7 +6,9 @@ Layers
    forwards anything else to the bridge webhook; an inbound webhook lets the
    Muse side ask for a summary or call a service.
 2. Alerts: a notify entity + ``send_alert`` service POST alerts to the bridge
-   webhook and fire a ``muse_bridge_alert`` event.
+   webhook, email them to Muse's mailbox via a chosen HA notify entity
+   (built-in SMTP integration; one-way house -> Muse), and fire a
+   ``muse_bridge_alert`` event.
 3. House awareness: watched entities feed a summary sensor and state-change
    forwarding, so Muse can reason about who's home, the aquarium, routines.
 
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from datetime import datetime, timezone
 
 import voluptuous as vol
 from aiohttp import web
@@ -42,8 +45,10 @@ from .const import (
     ATTR_SOURCE,
     ATTR_TITLE,
     CONF_BRIDGE_TOKEN,
+    CONF_EMAIL_NOTIFY_ENTITY,
     CONF_FORWARD_ALERTS,
     CONF_HOUSE_NAME,
+    CONF_MUSE_EMAIL,
     CONF_PEOPLE,
     CONF_WATCHED_ENTITIES,
     CONF_WEBHOOK_URL,
@@ -57,7 +62,13 @@ from .const import (
     SERVICE_HOUSE_SUMMARY,
     SERVICE_SEND_ALERT,
 )
-from .summary import alert_payload, ask_payload, summarize
+from .summary import (
+    alert_payload,
+    ask_payload,
+    email_configured,
+    format_alert_email,
+    summarize,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,6 +86,12 @@ class MuseBridge:
         self.watched: list[str] = list(data.get(CONF_WATCHED_ENTITIES) or [])
         self.people: list[str] = list(data.get(CONF_PEOPLE) or [])
         self.forward_alerts: bool = bool(data.get(CONF_FORWARD_ALERTS, True))
+        # Email road: Muse mailbox + an existing HA notify entity (from
+        # the built-in SMTP integration). No SMTP secrets live here.
+        self.muse_email: str = (data.get(CONF_MUSE_EMAIL) or "").strip()
+        self.email_notify_entity: str = (
+            data.get(CONF_EMAIL_NOTIFY_ENTITY) or "").strip()
+        self.last_email_ok: bool | None = None
         self.webhook_id = f"{DOMAIN}_{entry.entry_id}"
         self.last_alert: dict | None = None
         self.last_delivery_ok: bool | None = None
@@ -117,6 +134,57 @@ class MuseBridge:
             _LOGGER.warning("Muse Bridge webhook POST failed: %s", err)
             return {"error": str(err)}
 
+    @property
+    def email_ready(self) -> bool:
+        return email_configured(self.muse_email, self.email_notify_entity)
+
+    async def async_send_email_alert(self, title: str, message: str,
+                                     priority: str = "normal",
+                                     source: str = "home_assistant") -> dict:
+        """Email one alert to Muse's mailbox via the chosen notify entity.
+
+        Uses HA's standard ``notify.send_message`` entity service, so the
+        SMTP credentials stay in HA's built-in SMTP integration — this
+        integration stores none. One-way: house -> Muse only.
+        """
+        if not self.email_ready:
+            if self.muse_email or self.email_notify_entity:
+                _LOGGER.warning(
+                    "Muse Bridge email road half-configured (muse_email=%r, "
+                    "notify entity=%r); alert not emailed. Set both in the "
+                    "integration options.", self.muse_email,
+                    self.email_notify_entity)
+            return {"configured": False, "sent": False}
+        # Loop guard: never send through our own notify entity.
+        own = f"notify.{self.house_name.strip().lower().replace(' ', '_')}_muse"
+        if self.email_notify_entity == own:
+            _LOGGER.warning(
+                "Muse Bridge email notify entity is the bridge's own entity "
+                "(%s); pick the SMTP integration's notify entity instead.",
+                own)
+            self.last_email_ok = False
+            return {"configured": True, "sent": False,
+                    "error": "email notify entity is the bridge itself"}
+        email = format_alert_email(
+            title, message, priority, source, house_name=self.house_name,
+            summary_sentence=self.house_summary()["sentence"],
+            timestamp=datetime.now(timezone.utc).astimezone().isoformat(
+                timespec="seconds"))
+        try:
+            await self.hass.services.async_call(
+                "notify", "send_message",
+                {"title": email["subject"], "message": email["body"],
+                 "target": [self.muse_email]},
+                target={"entity_id": self.email_notify_entity},
+                blocking=True)
+        except Exception as err:  # noqa: BLE001 - surface, don't crash HA
+            self.last_email_ok = False
+            _LOGGER.warning("Muse Bridge email alert failed: %s", err)
+            return {"configured": True, "sent": False, "error": str(err)}
+        self.last_email_ok = True
+        return {"configured": True, "sent": True, "to": self.muse_email,
+                "subject": email["subject"]}
+
     async def async_send_alert(self, title: str, message: str,
                                priority: str = "normal",
                                source: str = "home_assistant") -> dict:
@@ -124,8 +192,14 @@ class MuseBridge:
         self.last_alert = payload
         self.hass.bus.async_fire(EVENT_ALERT, payload)
         reply = await self.async_post(payload)
-        return {"delivered": bool(self.webhook_url and self.last_delivery_ok),
-                "reply": reply}
+        email = await self.async_send_email_alert(
+            title, message, priority, source)
+        webhook_ok = bool(self.webhook_url and self.last_delivery_ok)
+        return {"delivered": webhook_ok or bool(email.get("sent")),
+                "reply": reply,
+                "webhook": {"configured": bool(self.webhook_url),
+                            "sent": webhook_ok},
+                "email": email}
 
     async def async_ask(self, message: str) -> dict:
         payload = ask_payload(message, self.house_summary())

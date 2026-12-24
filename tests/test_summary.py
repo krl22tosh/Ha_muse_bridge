@@ -65,3 +65,54 @@ if __name__ == "__main__":
     test_no_people_configured()
     test_payloads()
     print("all summary tests passed")
+
+
+# --- email road (0.2.0) ---
+from summary import email_configured, format_alert_email, valid_email  # noqa: E402
+
+
+def test_valid_email():
+    assert valid_email("someone@muse.ai")
+    assert valid_email("  a.b@example.com ")
+    assert not valid_email("")
+    assert not valid_email(None)
+    assert not valid_email("no-at-sign")
+    assert not valid_email("a@nodot")
+    assert not valid_email("a b@example.com")
+    assert not valid_email("a@@example.com")
+
+
+def test_email_configured():
+    assert email_configured("x@muse.ai", "notify.smtp")
+    assert not email_configured("", "notify.smtp")
+    assert not email_configured("x@muse.ai", "")
+    assert not email_configured("x@muse.ai", "light.kitchen")
+    assert not email_configured(None, None)
+
+
+def test_format_alert_email():
+    email = format_alert_email(
+        "Aquarium", "Tank is 84 degrees.", "high", "aquarium_automation",
+        house_name="Home", summary_sentence="Karl is home; 1 light on.",
+        timestamp="2026-12-24T13:00:00-08:00")
+    assert email["subject"] == "[Muse Bridge][HIGH] Aquarium — Home"
+    assert "Tank is 84 degrees." in email["body"]
+    assert "Priority: high" in email["body"]
+    assert "Source: aquarium_automation" in email["body"]
+    assert "2026-12-24T13:00:00-08:00" in email["body"]
+    assert "Karl is home; 1 light on." in email["body"]
+    assert "one-way" in email["body"]
+
+
+def test_format_alert_email_defaults():
+    email = format_alert_email("", "hi", "bogus-priority")
+    assert email["subject"] == "[Muse Bridge][NORMAL] Home Assistant — Home"
+    assert "hi" in email["body"]
+
+
+if __name__ == "__main__":
+    test_valid_email()
+    test_email_configured()
+    test_format_alert_email()
+    test_format_alert_email_defaults()
+    print("all email tests passed")
