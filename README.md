@@ -159,6 +159,38 @@ automation:
           source: presence_automation
 ```
 
+### Built-in email alert rules (v0.3.0)
+
+No automations needed: the bridge itself watches these entities and
+emails Muse (same email road as `send_alert`) when they go bad. All
+seven rules default **ON** with the entity ids below prefilled; each can
+be disabled or repointed under **Configure**, and existing installs
+upgrade with the defaults applied automatically.
+
+| Rule | Default entity | Fires when | Priority | Cooldown |
+|---|---|---|---|---|
+| Front door | `binary_sensor.front_door_contact` | opened while no tracked person is `home` (alerts regardless if no people are tracked) | high | 5 min |
+| Doorbell | `binary_sensor.door_bell_doorbell` | pressed (`off` → `on`) | high | 5 min |
+| Backdoor battery | `sensor.backdoor_battery` | drops to ≤ 5% | high | 6 h |
+| Doorbell battery | `sensor.door_bell_battery` | drops to ≤ 20% | normal | 6 h |
+| Aquarium temperature | `sensor.aquarium_temperature_2` | outside the configured range (default 70–84 °F, editable in Configure) | high | 6 h |
+| Aquarium filter | `switch.aquarium_filter_power` + `binary_sensor.fluval_filter_reachable` | filter switched off **or** unreachable | high | 6 h |
+| Raspberry Pi power | `binary_sensor.rpi_power_status` | power problem (`off` → `on`) | high | 6 h |
+
+Anti-spam: rules fire only on the transition into the bad state.
+Battery/temperature rules re-arm when the value returns to normal, and
+the cooldown caps repeats either way. `unavailable`/`unknown` readings
+never alert.
+
+**Startup behavior:** a state that is already bad when Home Assistant
+(re)starts does **not** email — the rule is seeded silently and re-arms
+on recovery, then alerts on the next crossing. So a battery already at
+1% on upgrade day won't mail until it recovers and drops again. No
+surprise mail on restart.
+
+Alert emails say what happened, the entity, old → new value, house
+name, and time, with subject `[Muse Bridge][HIGH] <rule> — <house>`.
+
 ## Install
 
 ### HACS (recommended, free)
@@ -189,6 +221,9 @@ folder, restart HA, then add the integration as in step 5 above.
   each owner's is their own).
 - **Email notify entity** — the notify entity from HA's SMTP integration.
   Both set = alerts are emailed to Muse.
+- **Email alert rules (v0.3.0)** — per-rule toggle + entity selector for
+  the seven built-in rules above, plus aquarium temperature min/max.
+  Defaults are on; turn off or repoint any rule here.
 
 ## Test it (5 minutes, free, local-only)
 
