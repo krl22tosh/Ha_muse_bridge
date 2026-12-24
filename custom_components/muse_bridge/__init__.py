@@ -66,6 +66,7 @@ from .summary import (
     alert_payload,
     ask_payload,
     email_configured,
+    email_notify_service_data,
     format_alert_email,
     summarize,
 )
@@ -171,10 +172,13 @@ class MuseBridge:
             timestamp=datetime.now(timezone.utc).astimezone().isoformat(
                 timespec="seconds"))
         try:
+            # No "target" in the service data: the recipient is baked
+            # into the SMTP notify entity, and the entity service
+            # rejects a target option. Select the entity via the
+            # service call target only.
             await self.hass.services.async_call(
                 "notify", "send_message",
-                {"title": email["subject"], "message": email["body"],
-                 "target": [self.muse_email]},
+                email_notify_service_data(email["subject"], email["body"]),
                 target={"entity_id": self.email_notify_entity},
                 blocking=True)
         except Exception as err:  # noqa: BLE001 - surface, don't crash HA
@@ -250,9 +254,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _register_services(hass)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
 
-    from .conversation import async_setup_conversation
-    await async_setup_conversation(hass, entry, bridge)
-
+    # The conversation agent is exposed as a conversation entity via
+    # the conversation platform (see conversation.py); registering an
+    # agent without an entity stops working in HA 2026.2.
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
