@@ -44,6 +44,21 @@ _RULE_DOMAINS = {
 }
 
 
+def _entity_selector(domain: str) -> selector.EntitySelector:
+    """Entity picker filtered to one domain, nothing else.
+
+    v0.3.1: use the modern ``filter=`` form with the domain as a
+    list, and no device_class/integration filter. The legacy
+    top-level ``domain=`` string form left Karl's aquarium entities
+    (sensor.aquarium_temperature_2, switch.aquarium_filter_power,
+    binary_sensor.fluval_filter_reachable) showing "Unknown entity
+    selected" above the correct stored id in Configure on HA
+    2026.x, even though the ids and domains were right.
+    """
+    return selector.EntitySelector(selector.EntitySelectorConfig(
+        filter=selector.EntityFilterSelectorConfig(domain=[domain])))
+
+
 def _alert_fields(defaults: dict) -> dict:
     """v0.3.0 email alert rules: per-rule toggle + entity selector.
 
@@ -60,13 +75,11 @@ def _alert_fields(defaults: dict) -> dict:
         fields[vol.Optional(
             rule_entity_key(rule),
             default=merged.get(rule_entity_key(rule), ""))] = \
-            selector.EntitySelector(selector.EntitySelectorConfig(
-                domain=_RULE_DOMAINS[rule]))
+            _entity_selector(_RULE_DOMAINS[rule])
     fields[vol.Optional(
         CONF_FILTER_REACHABLE_ENTITY,
         default=merged.get(CONF_FILTER_REACHABLE_ENTITY, ""))] = \
-        selector.EntitySelector(selector.EntitySelectorConfig(
-            domain="binary_sensor"))
+        _entity_selector("binary_sensor")
     for key in (CONF_TEMP_MIN, CONF_TEMP_MAX):
         fields[vol.Optional(key, default=float(merged[key]))] = \
             selector.NumberSelector(selector.NumberSelectorConfig(

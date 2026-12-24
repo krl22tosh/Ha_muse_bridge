@@ -40,6 +40,7 @@ from homeassistant.core import (
 )
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_call_later
 
 from .const import (
     ATTR_MESSAGE,
@@ -244,11 +245,49 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Seed alert rules with current states: already-bad states at
     # startup do not email (see alerts.py); rules re-arm on recovery.
+    # Passing now= starts the v0.3.1 Pi-power startup grace period.
     bridge.alert_engine.seed({
         entity_id: (state.state if (state := hass.states.get(entity_id))
                     else None)
         for entity_id in bridge.alert_engine.rule_entities()
-    })
+    }, now=time.monotonic())
+
+    # v0.3.1 debounced rules (Pi power): when evaluate() records a
+    # pending alert instead of firing, schedule a timer for when the
+    # startup grace + persistence debounce elapse, then confirm with
+    # the then-current state. Recovery before then cancels silently.
+    _pending_timers: dict[str, object] = {}
+
+    def _schedule_pending(entity_id: str) -> None:
+        delay = bridge.alert_engine.pending_delay(
+            entity_id, time.monotonic())
+        if delay is None:
+            return
+        cancel = _pending_timers.pop(entity_id, None)
+        if cancel is not None:
+            cancel()
+
+        @callback
+        def _confirm(_now) -> None:
+            _pending_timers.pop(entity_id, None)
+            state = hass.states.get(entity_id)
+            alert = bridge.alert_engine.confirm_pending(
+                entity_id, state.state if state else None,
+                now=time.monotonic(),
+                timestamp=datetime.now(timezone.utc).astimezone()
+                .isoformat(timespec="seconds"))
+            if alert is not None:
+                hass.async_create_task(bridge.async_send_alert(
+                    alert["title"], alert["message"],
+                    alert["priority"], source=alert["source"]))
+            elif bridge.alert_engine.has_pending(entity_id):
+                _schedule_pending(entity_id)  # not due yet; reschedule
+
+        _pending_timers[entity_id] = async_call_later(
+            hass, delay, _confirm)
+
+    entry.async_on_unload(
+        lambda: [cancel() for cancel in _pending_timers.values()])
 
     # Forward watched-entity state changes (layer 3) as events + webhook,
     # and evaluate v0.3.0 email alert rules on their entities.
@@ -269,6 +308,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.async_create_task(bridge.async_send_alert(
                 alert["title"], alert["message"], alert["priority"],
                 source=alert["source"]))
+        elif bridge.alert_engine.has_pending(entity_id):
+            _schedule_pending(entity_id)
         if entity_id not in bridge.watched and entity_id not in bridge.people:
             return
         payload = {

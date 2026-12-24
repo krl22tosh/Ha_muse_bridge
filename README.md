@@ -175,7 +175,7 @@ upgrade with the defaults applied automatically.
 | Doorbell battery | `sensor.door_bell_battery` | drops to ≤ 20% | normal | 6 h |
 | Aquarium temperature | `sensor.aquarium_temperature_2` | outside the configured range (default 70–84 °F, editable in Configure) | high | 6 h |
 | Aquarium filter | `switch.aquarium_filter_power` + `binary_sensor.fluval_filter_reachable` | filter switched off **or** unreachable | high | 6 h |
-| Raspberry Pi power | `binary_sensor.rpi_power_status` | power problem (`off` → `on`) | high | 6 h |
+| Raspberry Pi power | `binary_sensor.rpi_power_status` | power problem (`off` → `on`), sustained — see below | high | 6 h |
 
 Anti-spam: rules fire only on the transition into the bad state.
 Battery/temperature rules re-arm when the value returns to normal, and
@@ -187,6 +187,14 @@ never alert.
 on recovery, then alerts on the next crossing. So a battery already at
 1% on upgrade day won't mail until it recovers and drops again. No
 surprise mail on restart.
+
+**Pi power grace + debounce (v0.3.1):** the Pi power rule does not
+email instantly. A power problem must still be present after both a
+10-minute grace period from bridge setup and a 3-minute persistence
+debounce; recovering first cancels the pending alert. This suppresses
+the transient under-voltage flip seen during HA startup on
+2026-12-24, while a sustained real under-voltage still alerts, just
+minutes later. Door/doorbell rules stay instant.
 
 Alert emails say what happened, the entity, old → new value, house
 name, and time, with subject `[Muse Bridge][HIGH] <rule> — <house>`.

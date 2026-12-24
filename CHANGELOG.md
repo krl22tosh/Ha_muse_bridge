@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.1 — Pi startup alert + selector labels
+
+- Pi power rule: startup grace + persistence debounce. Live evidence
+  2026-12-24: on the v0.3.0 restart `binary_sensor.rpi_power_status`
+  flipped `off` → `on` during startup and emailed a HIGH alert, then
+  recovered (transient under-voltage while booting, or a seeding
+  race). Now a Pi power problem must still be present after both a
+  10-minute grace period from bridge setup and a 3-minute debounce
+  before it emails; recovering first cancels the pending alert. A
+  sustained real under-voltage still alerts, minutes later, and
+  re-arms on recovery. Door/doorbell rules stay instant; all other
+  rules' triggers/cooldowns unchanged.
+- Configure entity selectors use the modern `filter=` form with the
+  domain as a list and no device-class filter, fixing "Unknown
+  entity selected" shown above the correct stored ids for the
+  aquarium temperature / filter power / filter reachable selectors.
+  Stored entity ids are unchanged.
+- Verified battery rule labels already match their thresholds
+  (backdoor ≤ 5%, doorbell ≤ 20%) in strings/translations/README.
+
 ## 0.3.0 — Built-in email alert rules
 
 - Seven bridge-native alert rules email Muse through the existing

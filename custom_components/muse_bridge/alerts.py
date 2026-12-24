@@ -19,6 +19,17 @@ which marks them bad silently; the rule re-arms when the value returns
 to normal and alerts on the next crossing. So a battery already at 1%
 on upgrade day does not email until it recovers and drops again (or the
 rule is repointed) — no surprise mail on restart.
+
+v0.3.1: the Pi power rule additionally gets a startup grace period
+plus a persistence debounce. Live evidence 2026-12-24: on the v0.3.0
+restart ``binary_sensor.rpi_power_status`` flipped off->on during
+startup and emailed a HIGH alert, then recovered — a transient
+under-voltage while booting (or a seeding race), not a sustained
+problem. Now a Pi power problem must still be present after both the
+grace period (10 min from bridge setup) and a 3-minute debounce
+before it emails; recovering first cancels the pending alert. A
+sustained real under-voltage still alerts, just minutes later.
+Door/doorbell rules stay instant.
 """
 
 from __future__ import annotations
@@ -74,6 +85,14 @@ RULES = {
 
 DEFAULT_FILTER_REACHABLE_ENTITY = "binary_sensor.fluval_filter_reachable"
 
+# v0.3.1 Pi power startup grace + persistence debounce (seconds).
+# Grace runs from bridge setup/seed; debounce is how long the bad
+# state must persist before alerting. Both must elapse.
+STARTUP_GRACE_SECONDS = 10 * 60
+PI_POWER_DEBOUNCE_SECONDS = 3 * 60
+# Rules whose alerts are debounced instead of instant.
+DEBOUNCED_RULES = {RULE_PI_POWER}
+
 
 def rule_enabled_key(rule: str) -> str:
     return f"alert_{rule}_enabled"
@@ -125,6 +144,11 @@ class AlertEngine:
         self.config = merged
         self._bad: dict[str, bool] = {}        # entity_id -> in bad state
         self._last_alert: dict[str, float] = {}  # rule -> monotonic time
+        # Monotonic time the engine was seeded at bridge setup; None
+        # means no startup grace applies (unit tests, long-running).
+        self._started_at: float | None = None
+        # entity_id -> pending debounced alert details.
+        self._pending: dict[str, dict] = {}
 
     # -- configuration ---------------------------------------------------
     def enabled(self, rule: str) -> bool:
@@ -178,8 +202,15 @@ class AlertEngine:
         return None
 
     # -- lifecycle ---------------------------------------------------------
-    def seed(self, states: dict[str, str]) -> None:
-        """Record current states at startup without alerting."""
+    def seed(self, states: dict[str, str],
+             now: float | None = None) -> None:
+        """Record current states at startup without alerting.
+
+        ``now`` (monotonic) starts the v0.3.1 startup grace period
+        for debounced rules; omit it to disable the grace.
+        """
+        if now is not None:
+            self._started_at = now
         for entity_id, rule in self.rule_entities().items():
             bad = self._is_bad(rule, entity_id, states.get(entity_id))
             if bad is not None:
@@ -195,7 +226,10 @@ class AlertEngine:
             return None
         new_bad = self._is_bad(rule, entity_id, new_state)
         if new_bad is None:
-            return None  # unavailable/unknown/garbage: ignore entirely
+            # unavailable/unknown/garbage: ignore; a pending debounced
+            # alert cannot be confirmed from an unreadable state.
+            self._pending.pop(entity_id, None)
+            return None
         was_bad = self._bad.get(entity_id)
         if was_bad is None:
             # First sighting (or first good reading after startup with an
@@ -203,10 +237,73 @@ class AlertEngine:
             old_bad = self._is_bad(rule, entity_id, old_state)
             was_bad = old_bad if old_bad is not None else new_bad
         self._bad[entity_id] = new_bad
-        if not new_bad or was_bad:
-            return None  # normal now, or already bad (no repeat spam)
+        if not new_bad:
+            # Recovery cancels any pending debounced alert and re-arms.
+            self._pending.pop(entity_id, None)
+            return None
+        if was_bad:
+            return None  # already bad (no repeat spam)
         if rule == RULE_FRONT_DOOR and not nobody_home(people_states):
             return None
+        if rule in DEBOUNCED_RULES:
+            # v0.3.1: do not email yet. Record a pending alert; the
+            # caller schedules a timer for pending_delay() and then
+            # calls confirm_pending() with the then-current state.
+            self._pending[entity_id] = {
+                "rule": rule,
+                "since": now,
+                "from": old_state,
+                "to": new_state,
+                "house_name": house_name,
+                "timestamp": timestamp,
+            }
+            return None
+        return self._make_alert(rule, entity_id, old_state, new_state,
+                                now, house_name, timestamp)
+
+    # -- debounced rules (Pi power) ---------------------------------------
+    def has_pending(self, entity_id: str) -> bool:
+        return entity_id in self._pending
+
+    def pending_delay(self, entity_id: str, now: float) -> float | None:
+        """Seconds until a pending alert may fire, or None if none.
+
+        Both the startup grace (from seed) and the persistence
+        debounce (from the bad transition) must have elapsed.
+        """
+        pending = self._pending.get(entity_id)
+        if pending is None:
+            return None
+        due = pending["since"] + PI_POWER_DEBOUNCE_SECONDS
+        if self._started_at is not None:
+            due = max(due, self._started_at + STARTUP_GRACE_SECONDS)
+        return max(0.0, due - now)
+
+    def confirm_pending(self, entity_id: str, current_state, *,
+                        now: float = 0.0,
+                        timestamp: str | None = None) -> dict | None:
+        """Fire a pending debounced alert if still bad and due.
+
+        Called by the caller's timer. Returns the alert dict, or None
+        if the state recovered/went unreadable, the grace/debounce
+        has not elapsed yet (pending kept), or cooldown suppresses it.
+        """
+        pending = self._pending.get(entity_id)
+        if pending is None:
+            return None
+        rule = pending["rule"]
+        if self._is_bad(rule, entity_id, current_state) is not True:
+            self._pending.pop(entity_id, None)
+            return None
+        if self.pending_delay(entity_id, now) > 0:
+            return None  # not due yet; caller reschedules
+        self._pending.pop(entity_id, None)
+        return self._make_alert(
+            rule, entity_id, pending["from"], current_state, now,
+            pending["house_name"], timestamp or pending["timestamp"])
+
+    def _make_alert(self, rule, entity_id, old_state, new_state, now,
+                    house_name, timestamp) -> dict | None:
         _entity, priority, cooldown, title = RULES[rule]
         last = self._last_alert.get(rule)
         if last is not None and now - last < cooldown:
