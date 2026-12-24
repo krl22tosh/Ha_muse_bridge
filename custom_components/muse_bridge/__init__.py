@@ -8,7 +8,8 @@ Layers
 2. Alerts: a notify entity + ``send_alert`` service POST alerts to the bridge
    webhook, email them to Muse's mailbox via a chosen HA notify entity
    (built-in SMTP integration; one-way house -> Muse), and fire a
-   ``muse_bridge_alert`` event.
+   ``muse_bridge_alert`` event. v0.3.0 adds bridge-native email alert
+   rules (door/doorbell/batteries/aquarium/filter/Pi power; see alerts.py).
 3. House awareness: watched entities feed a summary sensor and state-change
    forwarding, so Muse can reason about who's home, the aquarium, routines.
 
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import time
 from datetime import datetime, timezone
 
 import voluptuous as vol
@@ -62,6 +64,7 @@ from .const import (
     SERVICE_HOUSE_SUMMARY,
     SERVICE_SEND_ALERT,
 )
+from .alerts import AlertEngine
 from .summary import (
     alert_payload,
     ask_payload,
@@ -95,6 +98,9 @@ class MuseBridge:
         self.last_email_ok: bool | None = None
         self.webhook_id = f"{DOMAIN}_{entry.entry_id}"
         self.last_alert: dict | None = None
+        # v0.3.0 bridge-native email alert rules (defaults ON; see
+        # alerts.py). Missing options in older entries = defaults.
+        self.alert_engine = AlertEngine(data)
         self.last_delivery_ok: bool | None = None
 
     # -- house state -----------------------------------------------------
@@ -104,6 +110,16 @@ class MuseBridge:
         for entity_id in ids:
             state = self.hass.states.get(entity_id)
             states[entity_id] = state.state if state else "unknown"
+        return states
+
+    def people_states(self) -> list[str]:
+        """States of configured people (bare names resolve to person.*)."""
+        states = []
+        for person in self.people:
+            entity_id = person if "." in person else f"person.{person}"
+            state = self.hass.states.get(entity_id)
+            if state is not None:
+                states.append(state.state)
         return states
 
     def house_summary(self) -> dict:
@@ -226,15 +242,34 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         lambda: webhook.async_unregister(hass, bridge.webhook_id)
     )
 
-    # Forward watched-entity state changes (layer 3) as events + webhook.
+    # Seed alert rules with current states: already-bad states at
+    # startup do not email (see alerts.py); rules re-arm on recovery.
+    bridge.alert_engine.seed({
+        entity_id: (state.state if (state := hass.states.get(entity_id))
+                    else None)
+        for entity_id in bridge.alert_engine.rule_entities()
+    })
+
+    # Forward watched-entity state changes (layer 3) as events + webhook,
+    # and evaluate v0.3.0 email alert rules on their entities.
     @callback
     def _state_changed(event) -> None:
         entity_id = event.data.get("entity_id")
-        if entity_id not in bridge.watched and entity_id not in bridge.people:
-            return
         new = event.data.get("new_state")
         old = event.data.get("old_state")
         if new is None or (old is not None and old.state == new.state):
+            return
+        alert = bridge.alert_engine.evaluate(
+            entity_id, old.state if old else None, new.state,
+            people_states=bridge.people_states(),
+            now=time.monotonic(), house_name=bridge.house_name,
+            timestamp=datetime.now(timezone.utc).astimezone().isoformat(
+                timespec="seconds"))
+        if alert is not None:
+            hass.async_create_task(bridge.async_send_alert(
+                alert["title"], alert["message"], alert["priority"],
+                source=alert["source"]))
+        if entity_id not in bridge.watched and entity_id not in bridge.people:
             return
         payload = {
             "type": "state",

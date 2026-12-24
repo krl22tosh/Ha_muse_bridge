@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0 — Built-in email alert rules
+
+- Seven bridge-native alert rules email Muse through the existing
+  email road — no HA automations needed: front door opened while
+  nobody is home, doorbell press, backdoor camera battery ≤ 5%,
+  doorbell battery ≤ 20%, aquarium temperature outside a configurable
+  range (default 70–84 °F), aquarium filter off/unreachable, and
+  Raspberry Pi power problem. Entity ids verified live in Karl's house
+  2026-12-24 and prefilled as defaults; every rule defaults ON and can
+  be disabled or repointed in Configure. Existing entries upgrade
+  cleanly (missing options = defaults).
+- Anti-spam: transition-only firing, threshold/range rules re-arm on
+  recovery, per-rule cooldowns (5 min door/doorbell, 6 h the rest),
+  `unavailable`/`unknown` ignored. Already-bad states at startup are
+  seeded silently and do not email until recovery + next crossing.
+- Pure rule logic in `alerts.py` with unit tests
+  (`tests/test_alerts.py`); `send_alert`, notify entity, conversation
+  entity, house summary, and webhook forwarding unchanged.
+
 ## 0.2.1 — Email target fix + conversation entity
 
 - Fix: bridge email alerts failed with `not a valid option at 'target'`.

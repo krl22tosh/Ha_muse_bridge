@@ -10,6 +10,15 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+from .alerts import (
+    CONF_FILTER_REACHABLE_ENTITY,
+    CONF_TEMP_MAX,
+    CONF_TEMP_MIN,
+    RULES,
+    default_config,
+    rule_enabled_key,
+    rule_entity_key,
+)
 from .const import (
     CONF_BRIDGE_TOKEN,
     CONF_EMAIL_NOTIFY_ENTITY,
@@ -22,6 +31,49 @@ from .const import (
     DEFAULT_HOUSE_NAME,
     DOMAIN,
 )
+
+
+_RULE_DOMAINS = {
+    "front_door": "binary_sensor",
+    "doorbell": "binary_sensor",
+    "backdoor_battery": "sensor",
+    "doorbell_battery": "sensor",
+    "aquarium_temp": "sensor",
+    "filter": "switch",
+    "pi_power": "binary_sensor",
+}
+
+
+def _alert_fields(defaults: dict) -> dict:
+    """v0.3.0 email alert rules: per-rule toggle + entity selector.
+
+    Defaults are ON with Karl's entity ids; existing entries without
+    these options upgrade cleanly (missing = default).
+    """
+    merged = {**default_config(), **defaults}
+    fields: dict = {}
+    for rule in RULES:
+        fields[vol.Optional(
+            rule_enabled_key(rule),
+            default=bool(merged.get(rule_enabled_key(rule), True)))] = \
+            selector.BooleanSelector()
+        fields[vol.Optional(
+            rule_entity_key(rule),
+            default=merged.get(rule_entity_key(rule), ""))] = \
+            selector.EntitySelector(selector.EntitySelectorConfig(
+                domain=_RULE_DOMAINS[rule]))
+    fields[vol.Optional(
+        CONF_FILTER_REACHABLE_ENTITY,
+        default=merged.get(CONF_FILTER_REACHABLE_ENTITY, ""))] = \
+        selector.EntitySelector(selector.EntitySelectorConfig(
+            domain="binary_sensor"))
+    for key in (CONF_TEMP_MIN, CONF_TEMP_MAX):
+        fields[vol.Optional(key, default=float(merged[key]))] = \
+            selector.NumberSelector(selector.NumberSelectorConfig(
+                min=32, max=110, step=0.5,
+                mode=selector.NumberSelectorMode.BOX,
+                unit_of_measurement="\u00b0F"))
+    return fields
 
 
 def _schema(defaults: dict) -> vol.Schema:
@@ -59,6 +111,7 @@ def _schema(defaults: dict) -> vol.Schema:
                      default=defaults.get(CONF_EMAIL_NOTIFY_ENTITY, "")):
             selector.EntitySelector(selector.EntitySelectorConfig(
                 domain="notify")),
+        **_alert_fields(defaults),
     })
 
 
