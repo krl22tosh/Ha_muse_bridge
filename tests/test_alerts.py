@@ -10,7 +10,13 @@ sys.path.insert(
     0, str(Path(__file__).resolve().parents[1] / "custom_components" / "muse_bridge")
 )
 
-from alerts import AlertEngine, default_config, nobody_home  # noqa: E402
+from alerts import (  # noqa: E402
+    PI_POWER_DEBOUNCE_SECONDS,
+    STARTUP_GRACE_SECONDS,
+    AlertEngine,
+    default_config,
+    nobody_home,
+)
 
 DOOR = "binary_sensor.front_door_contact"
 BELL = "binary_sensor.door_bell_doorbell"
@@ -123,12 +129,70 @@ def test_filter_power_and_reachable():
                            now=6 * 3600 + 10) is not None
 
 
-def test_pi_power():
+def test_pi_power_debounced_then_alerts():
+    # v0.3.1: Pi power no longer emails instantly; it must persist
+    # through the debounce, then confirm_pending fires the alert.
     engine = AlertEngine()
     engine.seed({PI: "off"})
-    alert = engine.evaluate(PI, "off", "on", now=0)
+    assert engine.evaluate(PI, "off", "on", now=0) is None
+    assert engine.has_pending(PI)
+    assert engine.pending_delay(PI, 0) == PI_POWER_DEBOUNCE_SECONDS
+    # Too early: no alert, pending kept.
+    assert engine.confirm_pending(PI, "on", now=60) is None
+    assert engine.has_pending(PI)
+    alert = engine.confirm_pending(
+        PI, "on", now=PI_POWER_DEBOUNCE_SECONDS + 1)
     assert alert is not None and alert["priority"] == "high"
-    assert engine.evaluate(PI, "on", "on", now=10) is None
+    assert alert["source"] == "alert_rule:pi_power"
+    assert not engine.has_pending(PI)
+    assert engine.evaluate(PI, "on", "on", now=400) is None
+
+
+def test_pi_startup_transient_suppressed():
+    # Live 2026-12-24: rpi_power_status flipped on during startup,
+    # emailed, then recovered. Grace + debounce must suppress that.
+    engine = AlertEngine()
+    engine.seed({PI: "off"}, now=0)  # bridge setup at t=0
+    assert engine.evaluate(PI, "off", "on", now=120) is None
+    # Due time is max(grace end, transition + debounce) = grace end.
+    assert engine.pending_delay(PI, 120) == STARTUP_GRACE_SECONDS - 120
+    # Recovers during boot: pending cancelled, never alerts.
+    assert engine.evaluate(PI, "on", "off", now=300) is None
+    assert not engine.has_pending(PI)
+    assert engine.confirm_pending(
+        PI, "off", now=STARTUP_GRACE_SECONDS + 60) is None
+
+
+def test_pi_sustained_problem_alerts_after_grace():
+    engine = AlertEngine()
+    engine.seed({PI: "off"}, now=0)
+    assert engine.evaluate(PI, "off", "on", now=60) is None
+    # Still bad after grace + debounce: sustained problem alerts.
+    alert = engine.confirm_pending(
+        PI, "on", now=STARTUP_GRACE_SECONDS + 1)
+    assert alert is not None and alert["priority"] == "high"
+    # Recovery re-arms; a later post-grace problem debounces again
+    # and alerts (subject to the 6h cooldown from the first alert).
+    engine.evaluate(PI, "on", "off", now=STARTUP_GRACE_SECONDS + 10)
+    later = STARTUP_GRACE_SECONDS + 6 * 3600 + 100
+    assert engine.evaluate(PI, "off", "on", now=later) is None
+    assert engine.confirm_pending(
+        PI, "on", now=later + PI_POWER_DEBOUNCE_SECONDS + 1) is not None
+
+
+def test_pi_recovery_before_debounce_cancels_post_grace():
+    engine = AlertEngine()
+    engine.seed({PI: "off"}, now=0)
+    t = STARTUP_GRACE_SECONDS + 1000  # long past startup grace
+    assert engine.evaluate(PI, "off", "on", now=t) is None
+    assert engine.evaluate(PI, "on", "off", now=t + 60) is None
+    assert not engine.has_pending(PI)
+    assert engine.confirm_pending(
+        PI, "off", now=t + PI_POWER_DEBOUNCE_SECONDS + 1) is None
+    # Unreadable state also cancels a pending alert.
+    assert engine.evaluate(PI, "off", "on", now=t + 500) is None
+    assert engine.evaluate(PI, "on", "unavailable", now=t + 560) is None
+    assert not engine.has_pending(PI)
 
 
 def test_startup_already_bad_does_not_alert():
