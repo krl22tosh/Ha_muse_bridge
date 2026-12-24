@@ -126,3 +126,14 @@ def format_alert_email(title: str, message: str, priority: str = "normal",
         "attention. This email road is one-way (house -> Muse); it cannot "
         "control the house.")
     return {"subject": subject, "body": "\n".join(lines)}
+
+
+def email_notify_service_data(subject: str, body: str) -> dict:
+    """Service data for ``notify.send_message`` on the email notify entity.
+
+    The recipient is already baked into the SMTP integration's notify
+    entity, so the data must NOT carry a ``target`` option: the entity
+    service rejects it ("not a valid option at 'target'"). The entity is
+    selected via the service call's entity target instead.
+    """
+    return {"title": subject, "message": body}

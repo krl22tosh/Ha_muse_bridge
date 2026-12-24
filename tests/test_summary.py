@@ -68,7 +68,12 @@ if __name__ == "__main__":
 
 
 # --- email road (0.2.0) ---
-from summary import email_configured, format_alert_email, valid_email  # noqa: E402
+from summary import (  # noqa: E402
+    email_configured,
+    email_notify_service_data,
+    format_alert_email,
+    valid_email,
+)
 
 
 def test_valid_email():
@@ -110,9 +115,20 @@ def test_format_alert_email_defaults():
     assert "hi" in email["body"]
 
 
+def test_email_notify_service_data_has_no_target():
+    # Regression (0.2.1): the SMTP notify entity service rejects a
+    # "target" option in the service data ("not a valid option at
+    # 'target'") — the recipient is baked into the notify entity and
+    # the entity is selected via the service call target instead.
+    data = email_notify_service_data("Subject", "Body")
+    assert data == {"title": "Subject", "message": "Body"}
+    assert "target" not in data
+
+
 if __name__ == "__main__":
     test_valid_email()
     test_email_configured()
     test_format_alert_email()
     test_format_alert_email_defaults()
+    test_email_notify_service_data_has_no_target()
     print("all email tests passed")

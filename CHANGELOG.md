@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1 — Email target fix + conversation entity
+
+- Fix: bridge email alerts failed with `not a valid option at 'target'`.
+  The `notify.send_message` service data no longer carries a `target`
+  option — the recipient is already baked into the SMTP integration's
+  notify entity, which is selected via the service call's entity target.
+  Verified live 2026-12-24: a direct `notify.send_message` to the SMTP
+  notify entity delivered to Muse's mailbox, while the bridge's call
+  with `target` in the data was rejected. Regression test added.
+- The conversation agent is now exposed as a proper conversation entity
+  (conversation platform) instead of registering an agent without an
+  entity, which HA warned stops working in 2026.2. Same local house
+  Q&A + bridge forwarding behavior.
+
 ## 0.2.0 — The email road (house → Muse)
 
 - Alerts (`muse_bridge.send_alert` and the `notify.<house>_muse` entity)

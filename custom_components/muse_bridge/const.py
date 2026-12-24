@@ -26,4 +26,4 @@ ATTR_TITLE = "title"
 ATTR_PRIORITY = "priority"
 ATTR_SOURCE = "source"
 
-PLATFORMS = ["sensor", "binary_sensor", "notify"]
+PLATFORMS = ["sensor", "binary_sensor", "notify", "conversation"]
