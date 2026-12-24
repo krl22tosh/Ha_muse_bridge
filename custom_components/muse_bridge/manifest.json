@@ -1,0 +1,1 @@
+{"codeowners":["@krl22tosh"],"config_flow":true,"dependencies":["conversation","webhook"],"documentation":"https://github.com/krl22tosh/ha-muse-bridge","domain":"muse_bridge","integration_type":"service","iot_class":"local_push","issue_tracker":"https://github.com/krl22tosh/ha-muse-bridge/issues","name":"Muse Bridge","requirements":[],"version":"0.1.0"}

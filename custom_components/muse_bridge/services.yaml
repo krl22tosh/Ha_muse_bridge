@@ -1,0 +1,44 @@
+ask:
+  name: Ask Muse
+  description: Send a question/message to Muse across the bridge, with current house state attached.
+  fields:
+    message:
+      name: Message
+      description: What to ask Muse.
+      required: true
+      selector:
+        text:
+send_alert:
+  name: Send alert to Muse
+  description: Send an alert to Muse (and onward to the glasses) across the bridge.
+  fields:
+    title:
+      name: Title
+      description: Short alert title.
+      selector:
+        text:
+    message:
+      name: Message
+      description: Alert body.
+      required: true
+      selector:
+        text:
+    priority:
+      name: Priority
+      description: Alert priority.
+      default: normal
+      selector:
+        select:
+          options:
+            - low
+            - normal
+            - high
+            - urgent
+    source:
+      name: Source
+      description: Where the alert came from (automation name, etc.).
+      selector:
+        text:
+house_summary:
+  name: House summary
+  description: Return the current house summary (people home, lights, active watched entities).
