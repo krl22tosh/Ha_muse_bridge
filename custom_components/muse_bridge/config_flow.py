@@ -12,8 +12,10 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_BRIDGE_TOKEN,
+    CONF_EMAIL_NOTIFY_ENTITY,
     CONF_FORWARD_ALERTS,
     CONF_HOUSE_NAME,
+    CONF_MUSE_EMAIL,
     CONF_PEOPLE,
     CONF_WATCHED_ENTITIES,
     CONF_WEBHOOK_URL,
@@ -45,6 +47,18 @@ def _schema(defaults: dict) -> vol.Schema:
         vol.Optional(CONF_FORWARD_ALERTS,
                      default=defaults.get(CONF_FORWARD_ALERTS, True)):
             selector.BooleanSelector(),
+        # Email road (house -> Muse mailbox). No address is prefilled:
+        # each owner's Muse mailbox is their own. Pick the notify entity
+        # created by HA's built-in SMTP integration (free); this
+        # integration never stores SMTP credentials itself.
+        vol.Optional(CONF_MUSE_EMAIL,
+                     default=defaults.get(CONF_MUSE_EMAIL, "")):
+            selector.TextSelector(selector.TextSelectorConfig(
+                type=selector.TextSelectorType.EMAIL)),
+        vol.Optional(CONF_EMAIL_NOTIFY_ENTITY,
+                     default=defaults.get(CONF_EMAIL_NOTIFY_ENTITY, "")):
+            selector.EntitySelector(selector.EntitySelectorConfig(
+                domain="notify")),
     })
 
 

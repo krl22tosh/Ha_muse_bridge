@@ -9,8 +9,9 @@ Muse already runs. Built in layers, all three use cases from day one:
    forwards everything else across the bridge; plus an inbound webhook so
    the Muse side can ask for a summary or call a service.
 2. **House alerts reaching you** — a `notify` entity and a
-   `muse_bridge.send_alert` service that POST alerts across the bridge and
-   fire a `muse_bridge_alert` event you can automate on.
+   `muse_bridge.send_alert` service that email alerts to Muse's mailbox
+   (the **email road**, v0.2.0 — free, see below), POST them across the
+   bridge webhook, and fire a `muse_bridge_alert` event you can automate on.
 3. **Muse knowing the house** — watched entities + `person` entities feed a
    house-summary sensor ("Karl is home; 3 lights on; 5 watched things
    active.") and state-change forwarding, so Muse can reason about who's
@@ -75,12 +76,95 @@ Keep the inbound webhook URL and bridge token secret: together they can
 call services in your house. The token is auto-generated if you leave it
 blank; find/change it later under the integration's **Configure** options.
 
+## The email road (house → Muse, free) 📧
+
+The simplest real road from your house to Muse: **email**. Muse has its
+own mailbox; your house emails alerts to it, and Muse reads them and
+relays what matters to you (glasses/chat).
+
+- **Free:** uses Home Assistant's built-in **SMTP** integration with your
+  own mailbox (e.g. Gmail + an app password). No paid plan, no Nabu Casa,
+  no API keys. This integration stores **no SMTP credentials** — it calls
+  the notify entity the SMTP integration creates.
+- **Honest limit:** email is **one-way, house → Muse alerts only**. It
+  cannot control the house. Voice control of the house *through* Muse
+  still needs the webhook/Tailscale road (below) — that's a later layer.
+
+### Set it up
+
+1. **Add SMTP in HA:** Settings → Devices & services → **Add integration →
+   SMTP**. Server `smtp.gmail.com`, port `587`, encryption STARTTLS,
+   username your Gmail address, password a Gmail **app password**
+   (myaccount.google.com → Security → App passwords; requires 2-Step
+   Verification — free, and you never share it with anyone, including
+   Muse). Set the recipient to **your Muse mailbox address**.
+   This creates a notify entity (e.g. `notify.smtp`).
+2. **Configure Muse Bridge:** Settings → Devices & services → Muse
+   Bridge → **Configure**. Enter **Muse's email address** (your Muse
+   mailbox) and pick the **SMTP notify entity** from the dropdown.
+   (Don't pick the bridge's own `notify.<house>_muse` entity — that's
+   the thing doing the sending.)
+3. **Test:** Developer tools → Actions → `muse_bridge.send_alert` with a
+   test title/message. The response shows `email: {configured: true,
+   sent: true}` and Muse should receive an email with subject
+   `[Muse Bridge][NORMAL] <title> — <house>`, including the house summary
+   at send time. Ask Muse if it arrived.
+
+Alerts from the `notify.<house>_muse` entity and `muse_bridge.send_alert`
+both take the email road when configured; the webhook road keeps working
+unchanged alongside it. With neither configured, everything stays
+local-only and the log says so plainly.
+
+### Example automations (email road)
+
+```yaml
+automation:
+  - alias: "Aquarium alert to Muse (email)"
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.aquarium_temperature
+        above: 82
+    action:
+      - action: muse_bridge.send_alert
+        data:
+          title: "Aquarium"
+          message: "Tank is {{ states('sensor.aquarium_temperature') }}° — check the heater."
+          priority: high
+          source: aquarium_automation
+
+  - alias: "Water leak to Muse (email)"
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.water_leak
+        to: "on"
+    action:
+      - action: muse_bridge.send_alert
+        data:
+          title: "Water leak"
+          message: "Leak sensor triggered at {{ now().strftime('%H:%M') }}."
+          priority: urgent
+          source: leak_automation
+
+  - alias: "Front door / someone home to Muse (email)"
+    trigger:
+      - platform: state
+        entity_id: person.you
+        to: "home"
+    action:
+      - action: muse_bridge.send_alert
+        data:
+          title: "Someone home"
+          message: "{{ trigger.to_state.name }} just got home."
+          priority: low
+          source: presence_automation
+```
+
 ## Install
 
 ### HACS (recommended, free)
 
 1. HACS → ⋮ (top right) → **Custom repositories**.
-2. Add `https://github.com/krl22tosh/ha-muse-bridge`, category
+2. Add `https://github.com/krl22tosh/Ha_muse_bridge`, category
    **Integration**.
 3. Find **Muse Bridge** in HACS → **Download**.
 4. Restart Home Assistant.
@@ -101,6 +185,10 @@ folder, restart HA, then add the integration as in step 5 above.
   sensors, door, lights, dog-related helpers…). Their changes update the
   summary and, if enabled, forward across the bridge.
 - **Forward watched state changes** — on/off for outbound state POSTs.
+- **Muse's email address** — your Muse mailbox (email road; no default,
+  each owner's is their own).
+- **Email notify entity** — the notify entity from HA's SMTP integration.
+  Both set = alerts are emailed to Muse.
 
 ## Test it (5 minutes, free, local-only)
 
@@ -156,7 +244,7 @@ automation:
 |---|---|
 | `sensor.<house>_house_summary` | One-sentence summary + detail attributes |
 | `sensor.<house>_last_muse_alert` | Most recent alert sent |
-| `binary_sensor.<house>_muse_bridge_connected` | Outbound delivery status (`unknown` in local-only mode) |
+| `binary_sensor.<house>_muse_bridge_connected` | Outbound delivery status, webhook and/or email (`unknown` in local-only mode) |
 | `notify.<house>_muse` | Send alerts via the standard notify action |
 | `muse_bridge.ask` | Ask Muse a question (house state attached) |
 | `muse_bridge.send_alert` | Send an alert to Muse/glasses |

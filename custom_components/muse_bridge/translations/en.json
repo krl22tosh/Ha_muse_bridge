@@ -1,1 +1,40 @@
-{"config":{"abort":{"already_configured":"A Muse Bridge with this house name is already configured."},"step":{"user":{"data":{"bridge_token":"Bridge token (optional, auto-generated)","forward_alerts":"Forward watched state changes to the webhook","house_name":"House name","people":"People to track (person entities)","watched_entities":"Watched entities (summary + state forwarding)","webhook_url":"Bridge webhook URL (outbound, optional)"},"description":"Connect this house to Muse. The webhook URL is where alerts and questions are POSTed (leave blank to run local-only). A bridge token is generated if you leave it blank; the Muse side must send it back on inbound webhook calls.","title":"Set up Muse Bridge"}}},"options":{"step":{"init":{"data":{"bridge_token":"Bridge token","forward_alerts":"Forward watched state changes to the webhook","house_name":"House name","people":"People to track (person entities)","watched_entities":"Watched entities (summary + state forwarding)","webhook_url":"Bridge webhook URL (outbound, optional)"},"title":"Muse Bridge options"}}}}
+{
+  "config": {
+    "abort": {
+      "already_configured": "A Muse Bridge with this house name is already configured."
+    },
+    "step": {
+      "user": {
+        "data": {
+          "bridge_token": "Bridge token (optional, auto-generated)",
+          "forward_alerts": "Forward watched state changes to the webhook",
+          "house_name": "House name",
+          "people": "People to track (person entities)",
+          "watched_entities": "Watched entities (summary + state forwarding)",
+          "webhook_url": "Bridge webhook URL (outbound, optional)",
+          "muse_email": "Muse's email address (email road, optional)",
+          "email_notify_entity": "Email notify entity (from HA's SMTP integration)"
+        },
+        "description": "Connect this house to Muse. Email road (recommended, free): add HA's built-in SMTP integration first, then enter your Muse mailbox address and pick its notify entity \u2014 alerts are emailed to Muse, who relays them to you. The webhook URL is an alternative outbound road (leave blank for local-only/email-only). A bridge token is generated if you leave it blank; the Muse side must send it back on inbound webhook calls.",
+        "title": "Set up Muse Bridge"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "bridge_token": "Bridge token",
+          "forward_alerts": "Forward watched state changes to the webhook",
+          "house_name": "House name",
+          "people": "People to track (person entities)",
+          "watched_entities": "Watched entities (summary + state forwarding)",
+          "webhook_url": "Bridge webhook URL (outbound, optional)",
+          "muse_email": "Muse's email address (email road, optional)",
+          "email_notify_entity": "Email notify entity (from HA's SMTP integration)"
+        },
+        "title": "Muse Bridge options"
+      }
+    }
+  }
+}

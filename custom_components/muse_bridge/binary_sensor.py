@@ -36,14 +36,21 @@ class BridgeConnectedSensor(BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        if not self._bridge.webhook_url:
-            return None  # unknown: no outbound webhook configured
-        return bool(self._bridge.last_delivery_ok)
+        bridge = self._bridge
+        if not bridge.webhook_url and not bridge.email_ready:
+            return None  # unknown: local-only, no outbound road configured
+        results = [r for r in (bridge.last_delivery_ok,
+                               bridge.last_email_ok) if r is not None]
+        if not results:
+            return None  # configured but nothing sent yet
+        return any(results)
 
     @property
     def extra_state_attributes(self) -> dict:
         return {
             "webhook_configured": bool(self._bridge.webhook_url),
+            "email_configured": self._bridge.email_ready,
+            "email_notify_entity": self._bridge.email_notify_entity or None,
             "inbound_webhook_id": self._bridge.webhook_id,
             "watched_entities": self._bridge.watched,
             "people": self._bridge.people,

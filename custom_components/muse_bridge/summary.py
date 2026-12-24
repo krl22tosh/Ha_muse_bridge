@@ -67,3 +67,62 @@ def ask_payload(message: str, summary: dict | None = None) -> dict:
     if summary is not None:
         payload["house"] = summary
     return payload
+
+
+PRIORITY_LABELS = {
+    "low": "LOW",
+    "normal": "NORMAL",
+    "high": "HIGH",
+    "urgent": "URGENT",
+}
+
+
+def valid_email(address: str | None) -> bool:
+    """Cheap sanity check (one @, dotted domain, no spaces)."""
+    if not address or not isinstance(address, str):
+        return False
+    address = address.strip()
+    if not address or " " in address or address.count("@") != 1:
+        return False
+    local, _, domain = address.partition("@")
+    return bool(local) and "." in domain and not domain.startswith(".") \
+        and not domain.endswith(".")
+
+
+def email_configured(muse_email: str | None,
+                     notify_entity: str | None) -> bool:
+    """Email road is on only with a valid Muse address + a notify entity."""
+    return valid_email(muse_email) and bool(
+        notify_entity and str(notify_entity).strip().startswith("notify."))
+
+
+def format_alert_email(title: str, message: str, priority: str = "normal",
+                       source: str = "home_assistant",
+                       house_name: str = "Home",
+                       summary_sentence: str | None = None,
+                       timestamp: str | None = None) -> dict:
+    """Build the structured subject/body emailed to Muse's mailbox.
+
+    Pure function (no HA imports) so it is unit-testable. The subject is
+    machine-scannable: ``[Muse Bridge][HIGH] Aquarium — Home``.
+    """
+    label = PRIORITY_LABELS.get(str(priority).lower(), "NORMAL")
+    clean_title = (title or "Home Assistant").strip() or "Home Assistant"
+    subject = f"[Muse Bridge][{label}] {clean_title} — {house_name}"
+    lines = [
+        f"House alert from {house_name} (via Home Assistant Muse Bridge).",
+        "",
+        f"Title: {clean_title}",
+        f"Priority: {label.lower()}",
+        f"Source: {source or 'home_assistant'}",
+    ]
+    if timestamp:
+        lines.append(f"Time: {timestamp}")
+    lines += ["", "Message:", (message or "").strip(), ""]
+    if summary_sentence:
+        lines += ["House summary at send time:", summary_sentence, ""]
+    lines.append(
+        "Muse: please relay this to the owner (glasses/chat) if it needs "
+        "attention. This email road is one-way (house -> Muse); it cannot "
+        "control the house.")
+    return {"subject": subject, "body": "\n".join(lines)}
