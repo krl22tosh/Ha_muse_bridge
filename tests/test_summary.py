@@ -10,7 +10,12 @@ sys.path.insert(
     0, str(Path(__file__).resolve().parents[1] / "custom_components" / "muse_bridge")
 )
 
-from summary import alert_payload, ask_payload, summarize  # noqa: E402
+from summary import (  # noqa: E402
+    UpdateNotifier,
+    alert_payload,
+    ask_payload,
+    summarize,
+)
 
 
 def test_people_and_lights():
@@ -57,6 +62,36 @@ def test_payloads():
     ask = ask_payload("who's home?", {"sentence": "Karl is home."})
     assert ask["type"] == "ask"
     assert ask["house"]["sentence"] == "Karl is home."
+
+
+def test_update_notifier_register_notify_unregister():
+    # Regression (0.3.2): Connected stayed unknown after restart +
+    # successful send because nothing rewrote entity state when the
+    # delivery result landed. The bridge now notifies registered
+    # entity callbacks on every delivery-result change.
+    notifier = UpdateNotifier()
+    calls = []
+    remove_a = notifier.register(lambda: calls.append("a"))
+    notifier.register(lambda: calls.append("b"))
+    notifier.notify()
+    assert calls == ["a", "b"]
+    remove_a()
+    remove_a()  # idempotent
+    notifier.notify()
+    assert calls == ["a", "b", "b"]
+
+
+def test_update_notifier_isolates_failures():
+    notifier = UpdateNotifier()
+    calls = []
+
+    def boom():
+        raise RuntimeError("entity removed")
+
+    notifier.register(boom)
+    notifier.register(lambda: calls.append("ok"))
+    notifier.notify()  # must not raise into alert delivery
+    assert calls == ["ok"]
 
 
 if __name__ == "__main__":
@@ -131,4 +166,6 @@ if __name__ == "__main__":
     test_format_alert_email()
     test_format_alert_email_defaults()
     test_email_notify_service_data_has_no_target()
+    test_update_notifier_register_notify_unregister()
+    test_update_notifier_isolates_failures()
     print("all email tests passed")

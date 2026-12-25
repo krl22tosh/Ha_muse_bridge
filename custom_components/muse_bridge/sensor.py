@@ -40,6 +40,11 @@ class _BridgeSensor(SensorEntity):
 
         self.async_on_remove(
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, _changed))
+        # v0.3.2: Last Muse Alert (and summary) also rewrite when
+        # the bridge records a delivery result / new alert.
+        self.async_on_remove(
+            self._bridge.register_update_callback(
+                self.async_write_ha_state))
 
 
 class HouseSummarySensor(_BridgeSensor):

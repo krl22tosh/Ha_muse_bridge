@@ -20,6 +20,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
 
 
 class BridgeConnectedSensor(BinarySensorEntity):
+    _attr_should_poll = False
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_icon = "mdi:bridge"
 
@@ -33,6 +34,14 @@ class BridgeConnectedSensor(BinarySensorEntity):
             "manufacturer": "krl22tosh",
             "model": "Muse Bridge",
         }
+
+    async def async_added_to_hass(self) -> None:
+        # v0.3.2: rewrite state the moment a delivery result lands;
+        # without this Connected stayed unknown after restart +
+        # successful send until some unrelated rewrite.
+        self.async_on_remove(
+            self._bridge.register_update_callback(
+                self.async_write_ha_state))
 
     @property
     def is_on(self) -> bool | None:

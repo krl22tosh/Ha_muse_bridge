@@ -49,11 +49,14 @@ def _entity_selector(domain: str) -> selector.EntitySelector:
 
     v0.3.1: use the modern ``filter=`` form with the domain as a
     list, and no device_class/integration filter. The legacy
-    top-level ``domain=`` string form left Karl's aquarium entities
-    (sensor.aquarium_temperature_2, switch.aquarium_filter_power,
-    binary_sensor.fluval_filter_reachable) showing "Unknown entity
-    selected" above the correct stored id in Configure on HA
-    2026.x, even though the ids and domains were right.
+    top-level ``domain=`` string form left Karl's aquarium selectors
+    showing "Unknown entity selected" above the stored id in
+    Configure on HA 2026.x. That persisted in v0.3.1 because the
+    stored ids themselves no longer existed in his registry (dead
+    template/package entities); v0.3.2 defaults point at his live
+    aquarium entities, which is expected to resolve the display.
+    Selector definitions here are plain domain filters, verified
+    correct — no device_class/integration filter to exclude them.
     """
     return selector.EntitySelector(selector.EntitySelectorConfig(
         filter=selector.EntityFilterSelectorConfig(domain=[domain])))

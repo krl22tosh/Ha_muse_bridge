@@ -30,6 +30,16 @@ grace period (10 min from bridge setup) and a 3-minute debounce
 before it emails; recovering first cancels the pending alert. A
 sustained real under-voltage still alerts, just minutes later.
 Door/doorbell rules stay instant.
+
+v0.3.2: aquarium rule defaults repointed to Karl's live entities
+(``sensor.aquarium_glowrium_water_temperature``,
+``switch.aquariumfilter``,
+``binary_sensor.aquarium_fluval_reachable``, verified live
+2026-12-24). The old template/package entity ids
+(``sensor.aquarium_temperature_2`` etc.) no longer exist in his
+registry, so those rules could never fire. Saved options are
+not overwritten on upgrade; defaults apply to fresh installs
+and entries that never saved these options.
 """
 
 from __future__ import annotations
@@ -73,17 +83,17 @@ RULES = {
         "sensor.door_bell_battery", "normal", 6 * 3600,
         "Doorbell battery low"),
     RULE_AQUARIUM_TEMP: (
-        "sensor.aquarium_temperature_2", "high", 6 * 3600,
+        "sensor.aquarium_glowrium_water_temperature", "high", 6 * 3600,
         "Aquarium temperature out of range"),
     RULE_FILTER: (
-        "switch.aquarium_filter_power", "high", 6 * 3600,
+        "switch.aquariumfilter", "high", 6 * 3600,
         "Aquarium filter problem"),
     RULE_PI_POWER: (
         "binary_sensor.rpi_power_status", "high", 6 * 3600,
         "Raspberry Pi power problem"),
 }
 
-DEFAULT_FILTER_REACHABLE_ENTITY = "binary_sensor.fluval_filter_reachable"
+DEFAULT_FILTER_REACHABLE_ENTITY = "binary_sensor.aquarium_fluval_reachable"
 
 # v0.3.1 Pi power startup grace + persistence debounce (seconds).
 # Grace runs from bridge setup/seed; debounce is how long the bad

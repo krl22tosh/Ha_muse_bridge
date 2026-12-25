@@ -67,6 +67,7 @@ from .const import (
 )
 from .alerts import AlertEngine
 from .summary import (
+    UpdateNotifier,
     alert_payload,
     ask_payload,
     email_configured,
@@ -103,6 +104,14 @@ class MuseBridge:
         # alerts.py). Missing options in older entries = defaults.
         self.alert_engine = AlertEngine(data)
         self.last_delivery_ok: bool | None = None
+        # v0.3.2: entities register here so delivery-result changes
+        # rewrite their HA state at once (Connected was stale-
+        # unknown after restart + successful send before this).
+        self._updates = UpdateNotifier()
+
+    def register_update_callback(self, callback):
+        """Register an entity state-write callback; returns remover."""
+        return self._updates.register(callback)
 
     # -- house state -----------------------------------------------------
     def current_states(self) -> dict[str, str]:
@@ -133,6 +142,7 @@ class MuseBridge:
         """POST payload to the configured bridge webhook; return JSON reply."""
         if not self.webhook_url:
             self.last_delivery_ok = None
+            self._updates.notify()
             return None
         headers = {"Content-Type": "application/json"}
         if self.token:
@@ -144,11 +154,13 @@ class MuseBridge:
                 timeout=15,
             ) as resp:
                 self.last_delivery_ok = resp.status < 400
+                self._updates.notify()
                 if resp.content_type == "application/json":
                     return await resp.json()
                 return {"status": resp.status, "text": await resp.text()}
         except Exception as err:  # noqa: BLE001 - surface, don't crash HA
             self.last_delivery_ok = False
+            self._updates.notify()
             _LOGGER.warning("Muse Bridge webhook POST failed: %s", err)
             return {"error": str(err)}
 
@@ -181,6 +193,7 @@ class MuseBridge:
                 "(%s); pick the SMTP integration's notify entity instead.",
                 own)
             self.last_email_ok = False
+            self._updates.notify()
             return {"configured": True, "sent": False,
                     "error": "email notify entity is the bridge itself"}
         email = format_alert_email(
@@ -200,9 +213,11 @@ class MuseBridge:
                 blocking=True)
         except Exception as err:  # noqa: BLE001 - surface, don't crash HA
             self.last_email_ok = False
+            self._updates.notify()
             _LOGGER.warning("Muse Bridge email alert failed: %s", err)
             return {"configured": True, "sent": False, "error": str(err)}
         self.last_email_ok = True
+        self._updates.notify()
         return {"configured": True, "sent": True, "to": self.muse_email,
                 "subject": email["subject"]}
 
@@ -211,6 +226,7 @@ class MuseBridge:
                                source: str = "home_assistant") -> dict:
         payload = alert_payload(title, message, priority, source)
         self.last_alert = payload
+        self._updates.notify()
         self.hass.bus.async_fire(EVENT_ALERT, payload)
         reply = await self.async_post(payload)
         email = await self.async_send_email_alert(
