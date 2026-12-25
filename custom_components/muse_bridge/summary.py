@@ -137,3 +137,36 @@ def email_notify_service_data(subject: str, body: str) -> dict:
     selected via the service call's entity target instead.
     """
     return {"title": subject, "message": body}
+
+
+class UpdateNotifier:
+    """Tiny callback registry (pure, unit-testable).
+
+    The bridge fires this whenever delivery state changes
+    (``last_delivery_ok`` / ``last_email_ok`` / ``last_alert``) so the
+    Connected binary sensor and Last Muse Alert sensor rewrite their
+    HA state immediately. Before v0.3.2 nothing triggered that write:
+    after a restart Connected stayed ``unknown`` even after a
+    successful email, flipping on only after a later restart.
+    """
+
+    def __init__(self) -> None:
+        self._callbacks: list = []
+
+    def register(self, callback):
+        """Add a callback; returns an unregister callable."""
+        self._callbacks.append(callback)
+
+        def _unregister() -> None:
+            if callback in self._callbacks:
+                self._callbacks.remove(callback)
+
+        return _unregister
+
+    def notify(self) -> None:
+        """Call every registered callback; one failure breaks none."""
+        for callback in list(self._callbacks):
+            try:
+                callback()
+            except Exception:  # noqa: BLE001 - entity write must not
+                pass           # break alert delivery

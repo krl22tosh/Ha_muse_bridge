@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.2 — Connected stale-unknown fix + live aquarium defaults
+
+- Connected binary sensor (and Last Muse Alert sensor) now rewrite
+  their HA state the moment a delivery result lands. Live evidence
+  2026-12-24: after the v0.3.1 restart a manual test email sent
+  successfully at 16:03 PST but Connected stayed `unknown`; it only
+  flipped on after a later restart + another delivery. Root cause:
+  `is_on` returns `None` until a delivery result exists, and nothing
+  triggered `async_write_ha_state` when the result was recorded.
+  Entities now register an update callback on the bridge (pure
+  `UpdateNotifier` registry, unit-tested; unregistered on unload,
+  callback failures cannot break alert delivery). Semantics kept:
+  configured-but-nothing-sent-yet still reads `unknown`; the first
+  send/failure now updates it immediately.
+- Aquarium rule defaults repointed to Karl's live entities, verified
+  2026-12-24: temperature
+  `sensor.aquarium_glowrium_water_temperature` (76.82 °F), filter
+  `switch.aquariumfilter` (on), reachable
+  `binary_sensor.aquarium_fluval_reachable` (on). The old defaults
+  (`sensor.aquarium_temperature_2`, `switch.aquarium_filter_power`,
+  `binary_sensor.fluval_filter_reachable`) no longer exist in his
+  registry (dead template/package entities), so those rules could
+  never fire and their Configure selectors showed "Unknown entity
+  selected". Selector definitions verified as plain domain filters;
+  pointing at existing ids is expected to resolve the display.
+  Saved options are not overwritten on upgrade — defaults apply to
+  fresh installs and entries that never saved these options.
+- Webhook behavior unchanged.
+
 ## 0.3.1 — Pi startup alert + selector labels
 
 - Pi power rule: startup grace + persistence debounce. Live evidence

@@ -173,8 +173,8 @@ upgrade with the defaults applied automatically.
 | Doorbell | `binary_sensor.door_bell_doorbell` | pressed (`off` → `on`) | high | 5 min |
 | Backdoor battery | `sensor.backdoor_battery` | drops to ≤ 5% | high | 6 h |
 | Doorbell battery | `sensor.door_bell_battery` | drops to ≤ 20% | normal | 6 h |
-| Aquarium temperature | `sensor.aquarium_temperature_2` | outside the configured range (default 70–84 °F, editable in Configure) | high | 6 h |
-| Aquarium filter | `switch.aquarium_filter_power` + `binary_sensor.fluval_filter_reachable` | filter switched off **or** unreachable | high | 6 h |
+| Aquarium temperature | `sensor.aquarium_glowrium_water_temperature` | outside the configured range (default 70–84 °F, editable in Configure) | high | 6 h |
+| Aquarium filter | `switch.aquariumfilter` + `binary_sensor.aquarium_fluval_reachable` | filter switched off **or** unreachable | high | 6 h |
 | Raspberry Pi power | `binary_sensor.rpi_power_status` | power problem (`off` → `on`), sustained — see below | high | 6 h |
 
 Anti-spam: rules fire only on the transition into the bad state.

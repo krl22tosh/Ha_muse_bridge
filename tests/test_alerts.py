@@ -22,9 +22,9 @@ DOOR = "binary_sensor.front_door_contact"
 BELL = "binary_sensor.door_bell_doorbell"
 BACK_BATT = "sensor.backdoor_battery"
 BELL_BATT = "sensor.door_bell_battery"
-TEMP = "sensor.aquarium_temperature_2"
-FILTER = "switch.aquarium_filter_power"
-REACHABLE = "binary_sensor.fluval_filter_reachable"
+TEMP = "sensor.aquarium_glowrium_water_temperature"
+FILTER = "switch.aquariumfilter"
+REACHABLE = "binary_sensor.aquarium_fluval_reachable"
 PI = "binary_sensor.rpi_power_status"
 
 
@@ -33,6 +33,8 @@ def test_defaults_all_on_karls_entities():
     assert config["alert_front_door_enabled"] is True
     assert config["alert_front_door_entity"] == DOOR
     assert config["alert_aquarium_temp_entity"] == TEMP
+    assert config["alert_filter_entity"] == FILTER
+    assert config["alert_filter_reachable_entity"] == REACHABLE
     assert config["alert_aquarium_temp_min"] == 70.0
     assert config["alert_aquarium_temp_max"] == 84.0
     engine = AlertEngine()  # old entry with no alert options at all
